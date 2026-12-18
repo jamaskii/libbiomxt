@@ -281,6 +281,49 @@ static void test_duplicate_names() {
     CHECK(column[0] == 1.0f && column[1] == 2.0f && column[2] == 3.0f);
 }
 
+static void test_non_contiguous_names() {
+    // Names written by csv_to_bmxt form one contiguous pool and take the bulk
+    // read path. A file whose name entries are not laid out back-to-back must
+    // still load correctly through the per-name fallback.
+    const fs::path csv = TEST_DIR / "noncontig.csv";
+    const fs::path bmxt = TEST_DIR / "noncontig.bmxt";
+    const fs::path patched = TEST_DIR / "noncontig_patched.bmxt";
+    write_text(csv, ",a,b\nr0,1,2\nr1,3,4\n");
+
+    std::vector<std::string> warnings;
+    (void)biomxt::csv_to_bmxt<float>(
+        csv.string(), bmxt.string(), 2, 2, ',', biomxt::CompressAlgorithm::ZSTD, warnings);
+
+    std::vector<char> data = read_bytes(bmxt);
+    biomxt::FileHeader header;
+    CHECK(data.size() >= sizeof(header));
+    std::memcpy(&header, data.data(), sizeof(header));
+    const size_t entries_at = static_cast<size_t>(header.name_table_offset);
+    CHECK(entries_at + 2 * sizeof(biomxt::IndexEntry) <= data.size());
+
+    // Swap the offsets/sizes of row names "r0" and "r1" so offsets are out of order.
+    biomxt::IndexEntry e0, e1;
+    std::memcpy(&e0, data.data() + entries_at, sizeof(e0));
+    std::memcpy(&e1, data.data() + entries_at + sizeof(e0), sizeof(e1));
+    CHECK(e0.size == 2 && e1.size == 2);
+    std::memcpy(data.data() + entries_at, &e1, sizeof(e1));
+    std::memcpy(data.data() + entries_at + sizeof(e0), &e0, sizeof(e0));
+    write_bytes(patched, data);
+
+    biomxt::BiomxtFile file(patched.string());
+    CHECK(file.is_open());
+    CHECK(file.get_row_names() == std::vector<std::string>({"r1", "r0"}));
+    CHECK(file.get_column_names() == std::vector<std::string>({"a", "b"}));
+
+    std::vector<char> buffer;
+    CHECK(file.read_row_data(std::string("r0"), buffer, nullptr));
+    const float* row = reinterpret_cast<const float*>(buffer.data());
+    CHECK(buffer.size() == 2 * sizeof(float) && row[0] == 3.0f && row[1] == 4.0f);
+    CHECK(file.read_row_data(std::string("r1"), buffer, nullptr));
+    row = reinterpret_cast<const float*>(buffer.data());
+    CHECK(buffer.size() == 2 * sizeof(float) && row[0] == 1.0f && row[1] == 2.0f);
+}
+
 static void test_header_only_file() {
     // A header with no data rows produces a valid zero-row file
     const fs::path csv = TEST_DIR / "header_only.csv";
@@ -427,6 +470,7 @@ int main() {
 
     test_conversion_errors();
     test_duplicate_names();
+    test_non_contiguous_names();
     test_header_only_file();
     test_corrupt_files();
 

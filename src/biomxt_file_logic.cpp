@@ -173,22 +173,81 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         return;
     }
 
-    // Read row names and build map.
+    // Read row and column names and build maps.
     // Duplicate names are allowed; emplace keeps the first occurrence so
     // name-based lookups always resolve to the earliest matching index.
+    //
+    // Names are normally stored back-to-back as one contiguous string pool
+    // (as written by csv_to_bmxt). In that case read the whole pool with a
+    // single seek+read instead of one seek+read per name, which dominates
+    // open time for files with hundreds of thousands of rows. Fall back to
+    // per-name reads when a file has a non-contiguous name layout.
+    const bool names_present = name_count > 0;
+    bool names_contiguous = names_present;
+    uint64_t names_base = 0;
+    uint64_t names_total = 0;
+    if (names_present) {
+        names_base = name_table[0].offset;
+        uint64_t expected_offset = names_base;
+        for (uint64_t i = 0; i < name_count; ++i) {
+            const auto& entry = name_table[static_cast<size_t>(i)];
+            if (entry.offset != expected_offset) {
+                names_contiguous = false;
+                break;
+            }
+            expected_offset += entry.size;
+        }
+        if (names_contiguous) {
+            names_total = expected_offset - names_base;
+        }
+    }
+
+    std::vector<char> names_pool;
+    if (names_contiguous) {
+        try {
+            _ifile.clear();
+            _ifile.seekg(static_cast<std::streamoff>(names_base), std::ios::beg);
+            if (!_ifile) {
+                _last_error = "Failed to seek to names pool: " + path;
+                return;
+            }
+            names_pool.resize(static_cast<size_t>(names_total));
+            if (names_total > 0 &&
+                !_ifile.read(names_pool.data(), static_cast<std::streamsize>(names_total))) {
+                _last_error = "Failed to read names pool: " + path;
+                return;
+            }
+        } catch (const std::exception& e) {
+            _last_error = "Failed to read names pool: " + std::string(e.what());
+            return;
+        }
+    }
+
+    const auto load_name = [&](uint64_t table_index, std::string& out) -> bool {
+        const auto& entry = name_table[static_cast<size_t>(table_index)];
+        if (names_contiguous) {
+            const uint64_t rel = entry.offset - names_base;
+            out.assign(names_pool.data() + rel, entry.size);
+            return true;
+        }
+        _ifile.clear();
+        _ifile.seekg(static_cast<std::streamoff>(entry.offset), std::ios::beg);
+        if (!_ifile) {
+            return false;
+        }
+        out.resize(entry.size);
+        if (entry.size > 0 && !_ifile.read(&out[0], entry.size)) {
+            return false;
+        }
+        return true;
+    };
+
+    // Read row names and build map
     try {
         _row_names.resize(_header.nrow);
         _row_map.reserve(_header.nrow);
         for (uint32_t i = 0; i < _header.nrow; ++i) {
-            const auto& entry = name_table[i];
-            _ifile.clear();
-            _ifile.seekg(static_cast<std::streamoff>(entry.offset), std::ios::beg);
-            if (!_ifile) {
-                _last_error = "Failed to seek to row name [" + std::to_string(i) + "]";
-                return;
-            }
-            _row_names[i].resize(entry.size);
-            if (entry.size > 0 && !_ifile.read(&_row_names[i][0], entry.size)) {
+            if (!load_name(i, _row_names[i])) {
                 _last_error = "Failed to read row name [" + std::to_string(i) + "]";
                 return;
             }
@@ -199,22 +258,12 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         return;
     }
 
-    // Read column names and build map.
-    // Duplicate names are allowed; emplace keeps the first occurrence so
-    // name-based lookups always resolve to the earliest matching index.
+    // Read column names and build map
     try {
         _column_names.resize(_header.ncol);
         _column_map.reserve(_header.ncol);
         for (uint32_t i = 0; i < _header.ncol; ++i) {
-            const auto& entry = name_table[_header.nrow + i];
-            _ifile.clear();
-            _ifile.seekg(static_cast<std::streamoff>(entry.offset), std::ios::beg);
-            if (!_ifile) {
-                _last_error = "Failed to seek to column name [" + std::to_string(i) + "]";
-                return;
-            }
-            _column_names[i].resize(entry.size);
-            if (entry.size > 0 && !_ifile.read(&_column_names[i][0], entry.size)) {
+            if (!load_name(static_cast<uint64_t>(_header.nrow) + i, _column_names[i])) {
                 _last_error = "Failed to read column name [" + std::to_string(i) + "]";
                 return;
             }
