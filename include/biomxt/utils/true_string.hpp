@@ -64,14 +64,14 @@ namespace TrueString {
                     }
 
                     // ASCII is a subset of other encodings, so it is necessary to update only when a non-ASCII encoded character is detected.
-                    // You it's unnecessary to worry about the case of a pure ASCII encoded string, 
-                    // because when an ASCII character is detected for the first time, the encoding will be updated in the former part, 
-                    // with the condition `encoding==Encoding::UNKNOWN` is satisfied.
+                    // Switching from an ASCII prefix to a multi-byte encoding is not a mixed-encoding string.
                     else if (detected_encoding != Encoding::ASCII){
                         if (_encoding != detected_encoding) {
-                            std::cerr << "TrueString::String: Warning: Multi-encoding string detected at offset " << i << std::endl;
+                            if (_encoding != Encoding::ASCII) {
+                                std::cerr << "TrueString::String: Warning: Multi-encoding string detected at offset " << i << std::endl;
+                            }
+                            _encoding = detected_encoding;
                         }
-                        _encoding = detected_encoding;
                     }
 
                     // Confirm visual width
