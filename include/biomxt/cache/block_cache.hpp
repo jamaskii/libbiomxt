@@ -77,11 +77,14 @@ namespace biomxt {
                 // Remove old entry if exists
                 auto it = _map.find(key);
                 if (it != _map.end()) {
+                    // Save the list iterator before erasing the map node,
+                    // since erasing from the map invalidates `it`.
+                    auto list_it = it->second;
                     // Update memory used
-                    _memory_used -= it->second->size();    
+                    _memory_used -= list_it->size();
                     // Remove old entry from map and list
+                    _block_cache_list.erase(list_it);
                     _map.erase(it);
-                    _block_cache_list.erase(it->second);
                 }
 
                 // Evict until enough space

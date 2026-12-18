@@ -160,7 +160,7 @@ biomxt::BiomxtFile& biomxt::BiomxtFile::operator=(biomxt::BiomxtFile&& other) no
 biomxt::FileHeader* biomxt::BiomxtFile::get_header() { return _open ? &_header : nullptr; }
 uint32_t biomxt::BiomxtFile::get_max_compressed_block_size() const noexcept { return _max_compressed_block_size; }
 uint32_t biomxt::BiomxtFile::get_max_uncompressed_block_size() const noexcept { return _max_uncompressed_block_size; }
-uint32_t biomxt::BiomxtFile::get_block_cache_memory_limit() const noexcept { return _block_cache->get_memory_limit(); }
+uint32_t biomxt::BiomxtFile::get_block_cache_memory_limit() const noexcept { return _block_cache ? static_cast<uint32_t>(_block_cache->get_memory_limit()) : 0; }
 bool biomxt::BiomxtFile::is_open() const noexcept { return _open;}
 std::string biomxt::BiomxtFile::get_error_message() const noexcept { return _last_error; }
 
@@ -194,7 +194,18 @@ bool biomxt::BiomxtFile::read_block(uint32_t index, std::vector<char>& buffer, s
     biomxt::BlockKey key = {index, _header.uuid};
 
     // If cache hit
-    if (_block_cache->get_block_data(key, &buffer, 0, block_index.raw_size)) return true;
+    if (_block_cache->get_block_data(key, &buffer, 0, block_index.raw_size)) {
+        // Keep the result buffer size consistent with the decoded block size.
+        if (buffer.size() != block_index.raw_size) {
+            try {
+                buffer.resize(block_index.raw_size);
+            } catch (std::exception& e) {
+                _last_error = "Failed to resize result buffer: " + std::string(e.what());
+                return false;
+            }
+        }
+        return true;
+    }
 
     // Check buffer size
     try {

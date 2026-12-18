@@ -109,9 +109,11 @@ bool biomxt::BiomxtFile::read_column_data(const uint32_t column_index, std::vect
             return false;
         }
 
-        // Calculate actual block size
+        // Calculate actual block size from header; do not derive it from
+        // block_buffer.size(), which may be larger than the actual block on
+        // a cache hit and used to cause out-of-bounds writes.
         uint32_t actual_block_width = std::min(_header.block_width, _header.ncol - block_pos_x * _header.block_width);
-        uint32_t actual_block_height = block_buffer.size() / cell_size / actual_block_width;
+        uint32_t actual_block_height = std::min(_header.block_height, _header.nrow - block_pos_y * _header.block_height);
 
         // Fetch target inner block col
         char* block_ptr = block_buffer.data() + col_in_block * cell_size; // Target column's first row in block
