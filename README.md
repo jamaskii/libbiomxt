@@ -51,7 +51,6 @@ target_link_libraries(your_target PRIVATE libbiomxt)
 - `biomxt/biomxt_converter.hpp`：CSV/TSV 转 `.bmxt`
 - `biomxt/utils/compress_block.hpp`：块压缩/解压（zstd / gzip / lz4）底层封装
 - `biomxt/utils/csv_parser.hpp`：CSV 行解析工具
-- `biomxt/utils/true_string.hpp`：字符串宽度/编码处理工具
 - `biomxt/struct/`：文件头、索引项、数据类型等结构定义
 - `biomxt/cache/`：块缓存相关实现
 

@@ -1,10 +1,13 @@
 #pragma once
 #include <cstdint>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
+#include <string>
+#include <string_view>
 #include "./data_type.hpp"
 #include "./uuid.hpp"
 #include "./compress_algorithm.hpp"
-#include "../utils/true_string.hpp"
 
 
 #pragma pack(push, 1)
@@ -30,18 +33,21 @@ namespace biomxt {
 
         const std::string to_string() const {
             std::stringstream ss;
-            ss << TrueString::String("Magic:").fix_width(20) << std::string(std::string_view(magic, 4)) << std::endl;
-            ss << TrueString::String("Version:").fix_width(20) << version << std::endl;
-            ss << TrueString::String("Data type:").fix_width(20) << biomxt::dtype_to_string(dtype) << std::endl;
-            ss << TrueString::String("Compress algorithm:").fix_width(20) << biomxt::algo_to_string(algo) << std::endl;
-            ss << TrueString::String("Row counts:").fix_width(20) << nrow << std::endl;
-            ss << TrueString::String("Column counts:").fix_width(20) << ncol << std::endl;
-            ss << TrueString::String("Block width:").fix_width(20) << block_width << std::endl;
-            ss << TrueString::String("Block height:").fix_width(20) << block_height << std::endl;
-            ss << TrueString::String("Block count:").fix_width(20) << block_count << std::endl;
-            ss << TrueString::String("Block table offset:").fix_width(20) << block_table_offset << std::endl;
-            ss << TrueString::String("Name table offset:").fix_width(20) << name_table_offset << std::endl;
-            ss << TrueString::String("UUID:").fix_width(20) << uuid.to_string() << std::endl;
+            const auto line = [&ss](const char* label, const auto& value) {
+                ss << std::left << std::setw(20) << label << value << std::endl;
+            };
+            line("Magic:", std::string(std::string_view(magic, 4)));
+            line("Version:", version);
+            line("Data type:", biomxt::dtype_to_string(dtype));
+            line("Compress algorithm:", biomxt::algo_to_string(algo));
+            line("Row counts:", nrow);
+            line("Column counts:", ncol);
+            line("Block width:", block_width);
+            line("Block height:", block_height);
+            line("Block count:", block_count);
+            line("Block table offset:", block_table_offset);
+            line("Name table offset:", name_table_offset);
+            line("UUID:", uuid.to_string());
             return ss.str();
         }
     };
