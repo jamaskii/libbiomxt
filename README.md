@@ -4,9 +4,9 @@ BioMXt (.bmxt): High-performance 2D matrix block-compression for bioinformatics.
 
 专为生信设计的 2D 矩阵分块压缩格式核心库。支持超过十亿级数据，通过高效缓存机制实现极低开销下的优越随机读取性能。
 
-This repository contains the core static library (`libbiomxt`). The command-line tool lives in [bioxmt-cli](https://github.com/jamaskii/bioxmt-cli).
+This repository contains the core static library (`libbiomxt`). The command-line tool lives in [biomxt-cli](https://github.com/jamaskii/biomxt-cli).
 
-本仓库为 BioMXt 的核心静态库（`libbiomxt`），命令行工具在 [bioxmt-cli](https://github.com/jamaskii/bioxmt-cli)。
+本仓库为 BioMXt 的核心静态库（`libbiomxt`），命令行工具在 [biomxt-cli](https://github.com/jamaskii/biomxt-cli)。
 
 ## Build 构建
 
