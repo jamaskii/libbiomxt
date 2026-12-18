@@ -240,6 +240,47 @@ static void test_conversion_errors() {
     CHECK(biomxt::algo_from_string("bogus") == biomxt::CompressAlgorithm::INVALID);
 }
 
+static void test_duplicate_names() {
+    // Duplicate row/column names are allowed; name lookups resolve to the
+    // first occurrence.
+    const fs::path csv = TEST_DIR / "duplicate_names.csv";
+    const fs::path bmxt = TEST_DIR / "duplicate_names.bmxt";
+    write_text(csv,
+        ",a,a,b\n"
+        "r0,1,10,100\n"
+        "r0,2,20,200\n"
+        "r1,3,30,300\n");
+
+    std::vector<std::string> warnings;
+    const auto header = biomxt::csv_to_bmxt<float>(
+        csv.string(), bmxt.string(), 2, 2, ',', biomxt::CompressAlgorithm::ZSTD, warnings);
+    CHECK(header.nrow == 3);
+    CHECK(header.ncol == 3);
+    CHECK(warnings.empty());
+
+    biomxt::BiomxtFile file(bmxt.string());
+    CHECK(file.is_open());
+    CHECK(file.get_row_names() == std::vector<std::string>({"r0", "r0", "r1"}));
+    CHECK(file.get_column_names() == std::vector<std::string>({"a", "a", "b"}));
+
+    std::vector<uint32_t> indices;
+    CHECK(file.get_row_indices({"r0", "r1"}, indices));
+    CHECK(indices.size() == 2 && indices[0] == 0 && indices[1] == 2);
+    CHECK(file.get_column_indices({"a", "b"}, indices));
+    CHECK(indices.size() == 2 && indices[0] == 0 && indices[1] == 2);
+
+    std::vector<char> buffer;
+    CHECK(file.read_row_data(std::string("r0"), buffer, nullptr));
+    CHECK(buffer.size() == 3 * sizeof(float));
+    const float* row = reinterpret_cast<const float*>(buffer.data());
+    CHECK(row[0] == 1.0f && row[1] == 10.0f && row[2] == 100.0f);
+
+    CHECK(file.read_column_data(std::string("a"), buffer, nullptr));
+    CHECK(buffer.size() == 3 * sizeof(float));
+    const float* column = reinterpret_cast<const float*>(buffer.data());
+    CHECK(column[0] == 1.0f && column[1] == 2.0f && column[2] == 3.0f);
+}
+
 static void test_header_only_file() {
     // A header with no data rows produces a valid zero-row file
     const fs::path csv = TEST_DIR / "header_only.csv";
@@ -385,6 +426,7 @@ int main() {
     test_dtype_roundtrip<double>("float64_zstd", double_values, biomxt::CompressAlgorithm::ZSTD);
 
     test_conversion_errors();
+    test_duplicate_names();
     test_header_only_file();
     test_corrupt_files();
 

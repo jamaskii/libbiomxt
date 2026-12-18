@@ -29,6 +29,8 @@ cmake --build build
 
 第三方依赖（zstd v1.5.5、zlib v1.3.1、lz4 v1.10.0）均由 CMake FetchContent 自动获取。
 
+行名和列名允许重复：库会保留所有名称条目，按名称查找（`get_row_indices`、`get_column_indices`、`read_row_data(name)`、`read_column_data(name)`）时返回首次出现的索引；是否对重复名称告警由调用方（如 `biomxt-cli pack`）决定。
+
 将本仓库作为子目录或通过 FetchContent 引入：
 
 ```cmake
@@ -66,6 +68,6 @@ ctest --test-dir build --output-on-failure
 作为子目录被其他项目引入时默认不构建测试，可显式传入 `-DBIOMXT_BUILD_TESTS=ON`。
 
 - `test_csv.cpp`：CSV 行解析（引号转义、未闭合引号与超容量异常、类型转换）
-- `test_conv.cpp`：CSV -> `.bmxt` 转换、五种数据类型与三种压缩算法往返、行列随机读取、错误处理与损坏文件校验
+- `test_conv.cpp`：CSV -> `.bmxt` 转换、五种数据类型与三种压缩算法往返、行列随机读取、重复行列名按首次出现解析、错误处理与损坏文件校验
 - `test_compress.cpp`：压缩块往返与错误处理测试
 - `test_cache.cpp`：LRU 块缓存、重复 key 更新、容量限制、外部缓存与打开失败访问器

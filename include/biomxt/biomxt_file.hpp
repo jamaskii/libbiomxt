@@ -126,6 +126,9 @@ namespace biomxt {
             /**
              * @brief Get row indices for given names
              * 
+             * Duplicate row names are allowed; if a name appears more than once,
+             * the index of its first occurrence is returned.
+             * 
              * @param row_names Row names
              * @param indices_buffer Buffer to store the row indices
              * @return true If all names are found, false otherwise.
@@ -155,6 +158,9 @@ namespace biomxt {
             /**
              * @brief Read row data for given name
              * 
+             * Duplicate row names are allowed; the row at the first matching
+             * occurrence is returned.
+             * 
              * @param row_name Row name
              * @param buffer Buffer to store the row data
              * @param compressed_buffer Optional compressed buffer to store the compressed row data
@@ -181,6 +187,9 @@ namespace biomxt {
             /**
              * @brief Get column indices for given names
              * 
+             * Duplicate column names are allowed; if a name appears more than once,
+             * the index of its first occurrence is returned.
+             * 
              * @param column_names Column names
              * @param indices_buffer Buffer to store the column indices
              * @return true If all names are found, false otherwise.
@@ -199,6 +208,9 @@ namespace biomxt {
 
             /**
              * @brief Read column data for given name
+             * 
+             * Duplicate column names are allowed; the column at the first matching
+             * occurrence is returned.
              * 
              * @param column_name Column name
              * @param buffer Buffer to store the column data

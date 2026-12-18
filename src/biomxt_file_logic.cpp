@@ -173,7 +173,9 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         return;
     }
 
-    // Read row names and build map
+    // Read row names and build map.
+    // Duplicate names are allowed; emplace keeps the first occurrence so
+    // name-based lookups always resolve to the earliest matching index.
     try {
         _row_names.resize(_header.nrow);
         _row_map.reserve(_header.nrow);
@@ -190,14 +192,16 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
                 _last_error = "Failed to read row name [" + std::to_string(i) + "]";
                 return;
             }
-            _row_map[_row_names[i]] = i;
+            _row_map.emplace(_row_names[i], i);
         }
     } catch (const std::exception& e) {
         _last_error = "Failed to read row names: " + path;
         return;
     }
 
-    // Read column names and build map
+    // Read column names and build map.
+    // Duplicate names are allowed; emplace keeps the first occurrence so
+    // name-based lookups always resolve to the earliest matching index.
     try {
         _column_names.resize(_header.ncol);
         _column_map.reserve(_header.ncol);
@@ -214,7 +218,7 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
                 _last_error = "Failed to read column name [" + std::to_string(i) + "]";
                 return;
             }
-            _column_map[_column_names[i]] = i;
+            _column_map.emplace(_column_names[i], i);
         }
     } catch (const std::exception& e) {
         _last_error = "Failed to read column names: " + path;
