@@ -8,6 +8,8 @@
 #include <cmath>
 #include <stdexcept>
 #include <fstream>
+#include <type_traits>
+#include <utility>
 #include "zstd.h"
 #include "zstd_errors.h"
 #include "../struct/data_type.hpp"
@@ -47,6 +49,33 @@ namespace biomxt {
      * @return T Converted value.
      * @throws std::out_of_range If value exceeds range of T.
      */
+    namespace detail {
+        // std::from_chars for floating-point types is not provided by every
+        // standard library (e.g. Apple libc++ only ships the integer overloads).
+        // Detect availability at compile time so toolchains that support it keep
+        // the fast, locale-independent path, while others fall back to std::stof.
+        template <typename T, typename = void>
+        struct has_from_chars : std::false_type {};
+
+        template <typename T>
+        struct has_from_chars<T, std::void_t<decltype(std::from_chars(
+            std::declval<const char*>(),
+            std::declval<const char*>(),
+            std::declval<T&>()))>> : std::true_type {};
+
+        template <typename T>
+        inline T parse_floating(const std::string& str) {
+            if constexpr (has_from_chars<T>::value) {
+                T val;
+                const auto result = std::from_chars(str.data(), str.data() + str.size(), val);
+                if (result.ec != std::errc()) return static_cast<T>(std::stof(str));
+                return val;
+            } else {
+                return static_cast<T>(std::stof(str));
+            }
+        }
+    }
+
     template <typename T> inline T string_to(const std::string& str) {
         static_assert(dtype_from_type<T>::valid, "biomxt::string_to<T>: Unsupported type. Only int16_t, int32_t, int64_t, float, and double are allowed.");
         return T{}; 
@@ -61,9 +90,7 @@ namespace biomxt {
     template <> inline int32_t string_to<int32_t>(const std::string& str) { return static_cast<int32_t>(std::stoi(str)); }
     template <> inline int64_t string_to<int64_t>(const std::string& str) { return std::stoll(str); }
     template <> inline float string_to<float>(const std::string& str) {
-        // std::from_chars for floating-point types is not available in all
-        // standard libraries (e.g. Apple libc++), so use std::stof directly.
-        return std::stof(str);
+        return detail::parse_floating<float>(str);
     }
     template <> inline double string_to<double>(const std::string& str) { return std::stod(str); }
 
