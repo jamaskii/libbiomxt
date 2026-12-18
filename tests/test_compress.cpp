@@ -1,9 +1,18 @@
-#include <cassert>
+#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
+
 #include "biomxt/utils/compress_block.hpp"
+
+#define CHECK(cond) do { \
+    if (!(cond)) { \
+        std::cerr << "CHECK failed: " #cond " at " << __FILE__ << ":" << __LINE__ << std::endl; \
+        std::abort(); \
+    } \
+} while (0)
 
 static std::vector<char> make_sample(size_t size) {
     std::vector<char> data(size);
@@ -23,19 +32,19 @@ static void test_roundtrip(biomxt::CompressAlgorithm algo, const char* name) {
         std::string error;
         size_t compressed_size = 0;
 
-        assert(biomxt::compress_block(algo, raw.data(), raw.size(), compressed, compressed_size, &error));
-        assert(compressed_size > 0 && compressed_size <= compressed.size());
+        CHECK(biomxt::compress_block(algo, raw.data(), raw.size(), compressed, compressed_size, &error));
+        CHECK(compressed_size > 0 && compressed_size <= compressed.size());
 
         std::vector<char> restored(size);
-        assert(biomxt::decompress_block(algo, compressed.data(), compressed_size, restored.data(), restored.size(), &error));
-        assert(std::memcmp(raw.data(), restored.data(), size) == 0);
+        CHECK(biomxt::decompress_block(algo, compressed.data(), compressed_size, restored.data(), restored.size(), &error));
+        CHECK(std::memcmp(raw.data(), restored.data(), size) == 0);
 
-        // Wrong raw size must be rejected (unless truncated output still matches, so use smaller buffer)
+        // Wrong raw size must be rejected
         if (size > 16) {
             std::vector<char> short_buf(size - 8);
             error.clear();
             const bool ok = biomxt::decompress_block(algo, compressed.data(), compressed_size, short_buf.data(), short_buf.size(), &error);
-            assert(!ok && !error.empty());
+            CHECK(!ok && !error.empty());
         }
 
         // Corrupted compressed data must be rejected
@@ -44,7 +53,7 @@ static void test_roundtrip(biomxt::CompressAlgorithm algo, const char* name) {
             bad[bad.size() / 2] ^= 0x5A;
             error.clear();
             const bool ok = biomxt::decompress_block(algo, bad.data(), bad.size(), restored.data(), restored.size(), &error);
-            assert(!ok && !error.empty());
+            CHECK(!ok && !error.empty());
         }
     }
     std::cout << name << ": roundtrip/negative tests OK" << std::endl;
@@ -60,11 +69,12 @@ int main() {
     size_t out_size = 0;
     const biomxt::CompressAlgorithm unknown = static_cast<biomxt::CompressAlgorithm>(99);
     const char raw[] = "abc";
-    assert(!biomxt::compress_block(unknown, raw, 3, out, out_size, &error));
-    assert(error.find("Unsupported") != std::string::npos);
+    std::vector<char> dst(3);
+    CHECK(!biomxt::compress_block(unknown, raw, 3, out, out_size, &error));
+    CHECK(error.find("Unsupported") != std::string::npos);
     error.clear();
-    assert(!biomxt::decompress_block(unknown, raw, 3, out.data(), 3, &error));
-    assert(error.find("Unsupported") != std::string::npos);
+    CHECK(!biomxt::decompress_block(unknown, raw, 3, dst.data(), 3, &error));
+    CHECK(error.find("Unsupported") != std::string::npos);
 
     std::cout << "All compress_block tests passed." << std::endl;
     return 0;

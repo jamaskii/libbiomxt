@@ -10,7 +10,7 @@ This repository contains the core static library (`libbiomxt`). The command-line
 
 ## Build 构建
 
-需要 CMake >= 3.15 和支持 C++17 的编译器；zstd 会由 CMake 自动拉取。
+需要 CMake >= 3.15 和支持 C++17 的编译器；zstd v1.5.5、zlib v1.3.1、lz4 v1.10.0 会由 CMake FetchContent 自动拉取。
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -46,7 +46,7 @@ target_link_libraries(your_target PRIVATE libbiomxt)
 主要公共头文件（均在 `include/biomxt/` 下）：
 
 - `biomxt/biomxt_file.hpp`：读写 `.bmxt` 文件（按行列读取、随机访问等）
-- `biomxt/biomxt_converter.hpp`：CSV/TSV 与 `.bmxt` 互转
+- `biomxt/biomxt_converter.hpp`：CSV/TSV 转 `.bmxt`
 - `biomxt/utils/compress_block.hpp`：块压缩/解压（zstd / gzip / lz4）底层封装
 - `biomxt/utils/csv_parser.hpp`：CSV 行解析工具
 - `biomxt/utils/true_string.hpp`：字符串宽度/编码处理工具
@@ -55,9 +55,17 @@ target_link_libraries(your_target PRIVATE libbiomxt)
 
 ## Tests 测试
 
-`tests/` 下为独立的测试程序（未接入 CMake），可按需手动编译：
+`tests/` 下的测试程序在 libbiomxt 作为顶层项目构建时自动启用，并接入 CTest：
 
-- `test_csv.cpp`：CSV 解析测试
-- `test_conv.cpp`：CSV -> `.bmxt` 转换测试
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+作为子目录被其他项目引入时默认不构建测试，可显式传入 `-DBIOMXT_BUILD_TESTS=ON`。
+
+- `test_csv.cpp`：CSV 行解析（引号转义、未闭合引号与超容量异常、类型转换）
+- `test_conv.cpp`：CSV -> `.bmxt` 转换、五种数据类型与三种压缩算法往返、行列随机读取、错误处理与损坏文件校验
 - `test_compress.cpp`：压缩块往返与错误处理测试
-- `test_cache.cpp`：块缓存性能测试
+- `test_cache.cpp`：LRU 块缓存、重复 key 更新、容量限制、外部缓存与打开失败访问器

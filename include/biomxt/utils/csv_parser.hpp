@@ -10,8 +10,6 @@
 #include <fstream>
 #include <type_traits>
 #include <utility>
-#include "zstd.h"
-#include "zstd_errors.h"
 #include "../struct/data_type.hpp"
 #include <system_error>
 

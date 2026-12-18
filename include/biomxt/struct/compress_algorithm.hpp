@@ -11,7 +11,8 @@ namespace biomxt
     enum CompressAlgorithm : uint8_t {
         ZSTD = 0,
         GZIP = 1,
-        LZ4 = 2
+        LZ4 = 2,
+        INVALID = 255
     };
 
     /**
@@ -37,7 +38,7 @@ namespace biomxt
         if (algo == "zstd") return CompressAlgorithm::ZSTD;
         if (algo == "gzip") return CompressAlgorithm::GZIP;
         if (algo == "lz4") return CompressAlgorithm::LZ4;
-        return CompressAlgorithm::ZSTD;
+        return CompressAlgorithm::INVALID;
     }
 } // namespace biomxt
 

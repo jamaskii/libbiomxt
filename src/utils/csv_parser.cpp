@@ -23,7 +23,9 @@ namespace biomxt {
             // Parse the line char by char
             uint32_t cell_count = 0;
             const size_t max_cells = cells.size();
-            if (max_cells == 0) return 0;
+            if (max_cells == 0) {
+                throw std::out_of_range("biomxt::csv_parse_line: Cells buffer is empty.");
+            }
             cells[0].clear();
             for (size_t i = 0; i < end_pos; ++i) {
                 const char c = line[i];
@@ -45,13 +47,20 @@ namespace biomxt {
 
                     // Check container size.
                     if (cell_count >= max_cells) {
-                        return cell_count;
+                        throw std::out_of_range(
+                            "biomxt::csv_parse_line: Too many cells, exceeds cells buffer size [" +
+                            std::to_string(max_cells) + "].");
                     }
                     cells[cell_count].clear();
                 } else {
                     // Current char neither separator nor quote, append it directly to cell.
                     cells[cell_count] += line[i];
                 }
+            }
+
+            // Reject unclosed quoted field.
+            if (in_quote) {
+                throw std::invalid_argument("biomxt::csv_parse_line: Unclosed quote.");
             }
 
             // There will not be a separator at the end of last cell, so we need to add the count manually for it.
@@ -99,6 +108,11 @@ namespace biomxt {
                     // Current char neither separator nor quote, append it to cell.
                     // cell += line[i];
                 }
+            }
+
+            // Reject unclosed quoted field.
+            if (in_quote) {
+                throw std::invalid_argument("biomxt::csv_parse_line: Unclosed quote.");
             }
 
             return cell_count+1;

@@ -1,13 +1,13 @@
 #include "biomxt/biomxt_file.hpp"
 #include "biomxt/utils/compress_block.hpp"
 
+#include <limits>
+
 
 // Constructor
 biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache) {
     // Open file in binary mode for reading
-    try {
-        _ifile.open(path, std::ios::binary | std::ios::in);
-    } catch (...) {}
+    _ifile.open(path, std::ios::binary | std::ios::in);
     if (!_ifile.is_open()) {
         _last_error = "Cannot open bmxt file: " + path;
         return;
@@ -24,13 +24,16 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
     }
 
     // Get file size for checking
-    std::streamsize file_size;
-    try {
-        _ifile.seekg(0, std::ios::end);
-        file_size = _ifile.tellg();
-        _ifile.seekg(0, std::ios::beg);
-    } catch (...) {
+    _ifile.seekg(0, std::ios::end);
+    const std::streampos end_pos = _ifile.tellg();
+    if (!_ifile || end_pos < 0) {
         _last_error = "Failed to get file size: " + path;
+        return;
+    }
+    const uint64_t file_size = static_cast<uint64_t>(end_pos);
+    _ifile.seekg(0, std::ios::beg);
+    if (!_ifile) {
+        _last_error = "Failed to seek to file start: " + path;
         return;
     }
 
@@ -39,13 +42,10 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         _last_error = "Corrupted file: bad header size: " + std::to_string(file_size);
         return;
     }
-    try {
-        _ifile.read(reinterpret_cast<char*>(&_header), sizeof(biomxt::FileHeader));
-    } catch (...) {
+    if (!_ifile.read(reinterpret_cast<char*>(&_header), sizeof(biomxt::FileHeader))) {
         _last_error = "Failed to read file header: " + path;
         return;
     }
-    
 
     // Check magic
     if (std::string(_header.magic, 4) != "BMXt") {
@@ -53,41 +53,123 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         return;
     }
 
-    // Read block table
-    if (_header.block_table_offset >= file_size) {
-        _last_error = "Corrupted file: block table offset [" + std::to_string(_header.block_table_offset) + "] exceeds file size [" + std::to_string(file_size) + "]";
+    // Check format version, data type, algorithm and block geometry
+    if (_header.version != 1) {
+        _last_error = "Corrupted file: unsupported version [" + std::to_string(_header.version) + "]";
         return;
     }
+    const uint32_t cell_size = biomxt::size_of_dtype(_header.dtype);
+    if (cell_size == 0) {
+        _last_error = "Corrupted file: unsupported data type [" + std::to_string(static_cast<int>(_header.dtype)) + "]";
+        return;
+    }
+    if (_header.algo != biomxt::CompressAlgorithm::ZSTD &&
+        _header.algo != biomxt::CompressAlgorithm::GZIP &&
+        _header.algo != biomxt::CompressAlgorithm::LZ4) {
+        _last_error = "Corrupted file: unsupported compression algorithm [" + std::to_string(static_cast<int>(_header.algo)) + "]";
+        return;
+    }
+    if (_header.block_width == 0 || _header.block_height == 0) {
+        _last_error = "Corrupted file: block width or height is zero";
+        return;
+    }
+    if (_header.ncol == 0) {
+        _last_error = "Corrupted file: column count is zero";
+        return;
+    }
+
+    // Validate expected block grid dimensions
+    const uint64_t blocks_x = (static_cast<uint64_t>(_header.ncol) + _header.block_width - 1) / _header.block_width;
+    const uint64_t blocks_y = (static_cast<uint64_t>(_header.nrow) + _header.block_height - 1) / _header.block_height;
+    const uint64_t expected_blocks = blocks_x * blocks_y;
+    if (expected_blocks > std::numeric_limits<uint32_t>::max() || static_cast<uint64_t>(_header.block_count) != expected_blocks) {
+        _last_error = "Corrupted file: block count [" + std::to_string(_header.block_count) + "] does not match expected [" + std::to_string(expected_blocks) + "]";
+        return;
+    }
+
+    // Validate block table bounds
+    const uint64_t block_table_bytes = static_cast<uint64_t>(_header.block_count) * sizeof(biomxt::IndexEntry);
+    if (_header.block_table_offset > file_size || block_table_bytes > file_size - _header.block_table_offset) {
+        _last_error = "Corrupted file: block table offset [" + std::to_string(_header.block_table_offset) + "] and size [" + std::to_string(block_table_bytes) + "] exceed file size [" + std::to_string(file_size) + "]";
+        return;
+    }
+
+    // Read and validate block table
+    if (_header.block_count > 0) {
+        try {
+            _ifile.seekg(static_cast<std::streamoff>(_header.block_table_offset), std::ios::beg);
+            if (!_ifile) {
+                _last_error = "Failed to seek to block table: " + path;
+                return;
+            }
+            _block_table.resize(_header.block_count);
+            if (!_ifile.read(reinterpret_cast<char*>(_block_table.data()), static_cast<std::streamsize>(block_table_bytes))) {
+                _last_error = "Failed to read block table: " + path;
+                return;
+            }
+
+            for (uint64_t i = 0; i < _header.block_count; ++i) {
+                const auto& block_index = _block_table[static_cast<size_t>(i)];
+                const uint64_t block_x = i % blocks_x;
+                const uint64_t block_y = i / blocks_x;
+                const uint64_t actual_width = std::min<uint64_t>(_header.block_width, static_cast<uint64_t>(_header.ncol) - block_x * _header.block_width);
+                const uint64_t actual_height = std::min<uint64_t>(_header.block_height, static_cast<uint64_t>(_header.nrow) - block_y * _header.block_height);
+                const uint64_t expected_raw_size = actual_width * actual_height * cell_size;
+                if (static_cast<uint64_t>(block_index.raw_size) != expected_raw_size) {
+                    _last_error = "Corrupted file: block [" + std::to_string(i) + "] raw size [" + std::to_string(block_index.raw_size) + "] does not match expected [" + std::to_string(expected_raw_size) + "]";
+                    return;
+                }
+                if (block_index.size == 0 || block_index.offset > file_size || block_index.size > file_size - block_index.offset) {
+                    _last_error = "Corrupted file: block [" + std::to_string(i) + "] exceeds file size";
+                    return;
+                }
+                _max_compressed_block_size = std::max(_max_compressed_block_size, block_index.size);
+                _max_uncompressed_block_size = std::max(_max_uncompressed_block_size, block_index.raw_size);
+            }
+        } catch (const std::exception& e) {
+            _last_error = "Failed to read block table: " + std::string(e.what());
+            return;
+        }
+    }
+
+    // If use internal block_cache, set memory limit as minimal required:
+    // enough for the worst case of reading one complete row or one complete column.
+    if (block_cache == nullptr) {
+        const uint64_t blocks_needed = std::max(blocks_x, blocks_y);
+        const size_t entry_size = static_cast<size_t>(_max_uncompressed_block_size) + sizeof(biomxt::BlockKey);
+        _block_cache->set_memory_limit(static_cast<size_t>(blocks_needed) * entry_size);
+    }
+
+    // Validate names table bounds
+    const uint64_t name_count = static_cast<uint64_t>(_header.nrow) + static_cast<uint64_t>(_header.ncol);
+    const uint64_t name_table_bytes = name_count * sizeof(biomxt::IndexEntry);
+    if (_header.name_table_offset > file_size || name_table_bytes > file_size - _header.name_table_offset) {
+        _last_error = "Corrupted file: names table offset [" + std::to_string(_header.name_table_offset) + "] and size [" + std::to_string(name_table_bytes) + "] exceed file size [" + std::to_string(file_size) + "]";
+        return;
+    }
+
+    std::vector<biomxt::IndexEntry> name_table(static_cast<size_t>(name_count));
     try {
-        _ifile.seekg(_header.block_table_offset, std::ios::beg);
-        _block_table.resize(_header.block_count);
-        _ifile.read(reinterpret_cast<char*>(_block_table.data()), _header.block_count * sizeof(biomxt::IndexEntry));
-    } catch (...) {
-        _last_error = "Failed to read block table: " + path;
-        return;
-    }
-
-    // Calculate max compressed block size
-    for (const auto& block_index : _block_table) {
-        _max_compressed_block_size = std::max(_max_compressed_block_size, block_index.size);
-        _max_uncompressed_block_size = std::max(_max_uncompressed_block_size, block_index.raw_size);
-    }
-
-    // If use internal block_cache, set memory limit as minimal required
-    if (block_cache == nullptr) _block_cache->set_memory_limit(std::max(_header.ncol / _header.block_width, _header.nrow / _header.block_height) * (_max_uncompressed_block_size + sizeof(biomxt::CacheEntry)));
-
-    // Read names table
-    if (_header.name_table_offset >= file_size) {
-        _last_error = "Corrupted file: names table offset [" + std::to_string(_header.name_table_offset) + "] exceeds file size [" + std::to_string(file_size) + "]";
-        return;
-    }
-    std::vector<biomxt::IndexEntry> name_table(_header.nrow + _header.ncol);
-    try {
-        _ifile.seekg(_header.name_table_offset, std::ios::beg);
-        name_table.resize(_header.nrow + _header.ncol);
-        _ifile.read(reinterpret_cast<char*>(name_table.data()), (_header.nrow + _header.ncol) * sizeof(biomxt::IndexEntry));
-    } catch (...) {
-        _last_error = "Failed to read names table: " + path;
+        if (name_count > 0) {
+            _ifile.seekg(static_cast<std::streamoff>(_header.name_table_offset), std::ios::beg);
+            if (!_ifile) {
+                _last_error = "Failed to seek to names table: " + path;
+                return;
+            }
+            if (!_ifile.read(reinterpret_cast<char*>(name_table.data()), static_cast<std::streamsize>(name_table_bytes))) {
+                _last_error = "Failed to read names table: " + path;
+                return;
+            }
+            for (uint64_t i = 0; i < name_count; ++i) {
+                const auto& entry = name_table[static_cast<size_t>(i)];
+                if (entry.offset > file_size || entry.size > file_size - entry.offset) {
+                    _last_error = "Corrupted file: name [" + std::to_string(i) + "] exceeds file size";
+                    return;
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        _last_error = "Failed to read names table: " + std::string(e.what());
         return;
     }
 
@@ -96,12 +178,21 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         _row_names.resize(_header.nrow);
         _row_map.reserve(_header.nrow);
         for (uint32_t i = 0; i < _header.nrow; ++i) {
-            _ifile.seekg(name_table[i].offset, std::ios::beg);
-            _row_names[i].resize(name_table[i].size);
-            _ifile.read(&_row_names[i][0], name_table[i].size);
+            const auto& entry = name_table[i];
+            _ifile.clear();
+            _ifile.seekg(static_cast<std::streamoff>(entry.offset), std::ios::beg);
+            if (!_ifile) {
+                _last_error = "Failed to seek to row name [" + std::to_string(i) + "]";
+                return;
+            }
+            _row_names[i].resize(entry.size);
+            if (entry.size > 0 && !_ifile.read(&_row_names[i][0], entry.size)) {
+                _last_error = "Failed to read row name [" + std::to_string(i) + "]";
+                return;
+            }
             _row_map[_row_names[i]] = i;
         }
-    } catch (...) {
+    } catch (const std::exception& e) {
         _last_error = "Failed to read row names: " + path;
         return;
     }
@@ -111,13 +202,21 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
         _column_names.resize(_header.ncol);
         _column_map.reserve(_header.ncol);
         for (uint32_t i = 0; i < _header.ncol; ++i) {
-            uint32_t idx = _header.nrow + i;
-            _ifile.seekg(name_table[idx].offset, std::ios::beg);
-            _column_names[i].resize(name_table[idx].size);
-            _ifile.read(&_column_names[i][0], name_table[idx].size);
+            const auto& entry = name_table[_header.nrow + i];
+            _ifile.clear();
+            _ifile.seekg(static_cast<std::streamoff>(entry.offset), std::ios::beg);
+            if (!_ifile) {
+                _last_error = "Failed to seek to column name [" + std::to_string(i) + "]";
+                return;
+            }
+            _column_names[i].resize(entry.size);
+            if (entry.size > 0 && !_ifile.read(&_column_names[i][0], entry.size)) {
+                _last_error = "Failed to read column name [" + std::to_string(i) + "]";
+                return;
+            }
             _column_map[_column_names[i]] = i;
         }
-    } catch (...) {
+    } catch (const std::exception& e) {
         _last_error = "Failed to read column names: " + path;
         return;
     }
@@ -229,7 +328,8 @@ bool biomxt::BiomxtFile::read_block(uint32_t index, std::vector<char>& buffer, s
     }
 
     // Read from file
-    _ifile.seekg(block_index.offset, std::ios::beg);
+    _ifile.clear();
+    _ifile.seekg(static_cast<std::streamoff>(block_index.offset), std::ios::beg);
     if (!_ifile) {
         _last_error = "Seek to block [" + std::to_string(index) + "] offset [" + std::to_string(block_index.offset) + "] failed";
         return false;

@@ -110,8 +110,9 @@ namespace biomxt {
 
                 // Move entry to front (most recently used)
                 _block_cache_list.splice(_block_cache_list.begin(), _block_cache_list, it->second);
-                // Check range 
-                if (offset + size > it->second->data().size()) return false;
+                // Check range (overflow-safe)
+                const size_t data_size = it->second->data().size();
+                if (offset > data_size || size > data_size - offset) return false;
                 // Check buffer size
                 if (buffer->size() < size) buffer->resize(size);
                 // Copy data

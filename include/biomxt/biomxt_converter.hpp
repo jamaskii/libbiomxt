@@ -1,9 +1,7 @@
 #pragma once
-#include <charconv>
+#include <string>
 #include <vector>
 #include <fstream>
-#include "zstd.h"
-#include "zstd_errors.h"
 #include "biomxt/utils/csv_parser.hpp"
 #include "biomxt/struct/index_entry.hpp"
 #include "biomxt/struct/compress_algorithm.hpp"
@@ -22,9 +20,9 @@ namespace biomxt
      * @param block Block buffer to store compressed data.
      * @param compress_buffer Compress buffer to store compressed data.
      * @param algo Compression algorithm to be used.
-     * @throws `std::invalid_argument` If rows_buffer is empty.
+     * @throws `std::invalid_argument` If rows_buffer is empty, has inconsistent/zero columns, or block width/height is zero.
      * @throws `std::invalid_argument` If compress algo is not supported.
-     * @throws `std::runtime_error` If compression fails.
+     * @throws `std::runtime_error` If compression or writing fails.
      */
     template <typename T> void flush_rows_buffer(
         const std::vector<std::vector<T>>& rows_buffer, 
@@ -44,10 +42,11 @@ namespace biomxt
      * @param block_height Height of each block.
      * @param separator Separator to be used for csv parsing, default is `,`.
      * @param algo Compression algorithm to be used.
-     * @param warnings A vector to store warnings.
+     * @param warnings A vector to store warnings (e.g. empty cells with line/cell numbers).
      * @return `biomxt::FileHeader` File header of output biomxt file.
      * @throws `std::invalid_argument` If block width or height is not greater than 0.
-     * @throws `std::runtime_error` If conversion fails.
+     * @throws `std::invalid_argument` If algo is not supported.
+     * @throws `std::runtime_error` If input/output or conversion fails.
      */
     template <typename T>biomxt::FileHeader csv_to_bmxt(
         const std::string& input_file, 

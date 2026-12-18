@@ -63,8 +63,7 @@ namespace biomxt {
             /**
              * @brief Get the file header.
              * 
-             * @return `biomxt::FileHeader&` The file header.
-             * @throws std::runtime_error If the file has been closed.
+             * @return Pointer to the file header, or nullptr if the file is not open.
              */
             biomxt::FileHeader* get_header();
 
@@ -85,7 +84,7 @@ namespace biomxt {
             /**
              * @brief Get the memory limit of the block cache.
              * 
-             * @return uint32_t The memory limit of the block cache.
+             * @return uint32_t The memory limit of the block cache, or 0 if no cache is available (e.g. the file failed to open).
              */
             uint32_t get_block_cache_memory_limit() const noexcept;
 
@@ -111,8 +110,7 @@ namespace biomxt {
             /**
              * @brief Get row names
              * 
-             * @return const std::vector<std::string>& 
-             * @throws std::runtime_error If the file has been closed.
+             * @return const std::vector<std::string>& Row names (empty if the file is not open).
              */
             const std::vector<std::string>& get_row_names() const noexcept;
 
@@ -138,7 +136,7 @@ namespace biomxt {
              * @brief Read block data from file.
              * 
              * @param index Block index.
-             * @param buffer Result buffer to store block data.
+             * @param buffer Result buffer to store block data (resized to the block's raw size).
              * @param compressed_buffer Optional compressed buffer to store compressed block data.
              * @return true if read successfully, false otherwise.
              */

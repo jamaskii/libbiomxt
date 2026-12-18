@@ -84,15 +84,34 @@ add_library(libbiomxt::libbiomxt ALIAS libbiomxt)
 # 'PUBLIC' so that any target linking to libbiomxt inherits these paths.
 # '$<BUILD_INTERFACE:...>' keeps absolute paths out of the exported usage
 # requirements, preventing hard-coded path issues on other machines.
+# Public headers do not expose zstd/zlib/lz4 headers, so third-party include
+# directories stay private.
 target_include_directories(libbiomxt PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>   # Headers for biomxt
+)
+target_include_directories(libbiomxt PRIVATE
     $<BUILD_INTERFACE:${zstd_SOURCE_DIR}/lib>                # Headers for zstd dependency
 )
 
-# Link compression libraries to libbiomxt.
-# Using 'PUBLIC' indicates a transitive dependency: because libbiomxt's
-# public headers depend on zstd types, any project linking to libbiomxt
-# must also be automatically linked against libzstd_static. zlib and lz4 are
-# internal implementation details of the compression backends.
-target_link_libraries(libbiomxt PUBLIC libzstd_static)
-target_link_libraries(libbiomxt PRIVATE zlibstatic lz4_static)
+# Link compression libraries to libbiomxt. They are implementation details of
+# the compression backends, so keep them PRIVATE.
+target_link_libraries(libbiomxt PRIVATE libzstd_static zlibstatic lz4_static)
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+# Build tests only when this repository is the top-level project, so consumers
+# pulling libbiomxt via add_subdirectory/FetchContent do not build them.
+set(BIOMXT_IS_TOP_LEVEL OFF)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(BIOMXT_IS_TOP_LEVEL ON)
+endif()
+option(BIOMXT_BUILD_TESTS "Build libbiomxt test programs" ${BIOMXT_IS_TOP_LEVEL})
+if(BIOMXT_BUILD_TESTS)
+    enable_testing()
+    foreach(test_name test_csv test_conv test_compress test_cache)
+        add_executable(${test_name} tests/${test_name}.cpp)
+        target_link_libraries(${test_name} PRIVATE libbiomxt)
+        add_test(NAME ${test_name} COMMAND ${test_name})
+    endforeach()
+endif()
