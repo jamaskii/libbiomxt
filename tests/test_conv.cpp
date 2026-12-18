@@ -233,6 +233,15 @@ static void test_conversion_errors() {
             threw = true;
         }
         CHECK(threw);
+
+        // Block size must fit in uint32 raw_size (65536 * 65536 * 4 overflows).
+        threw = false;
+        try {
+            (void)biomxt::csv_to_bmxt<float>((TEST_DIR / "valid.csv").string(), bmxt.string(), 65536, 65536, ',', biomxt::CompressAlgorithm::ZSTD, warnings);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        CHECK(threw);
     }
     CHECK(biomxt::algo_from_string("zstd") == biomxt::CompressAlgorithm::ZSTD);
     CHECK(biomxt::algo_from_string("gzip") == biomxt::CompressAlgorithm::GZIP);

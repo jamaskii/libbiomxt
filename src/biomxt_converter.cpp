@@ -34,9 +34,16 @@ namespace biomxt {
         if (rows_buffer.size() < actual_block_height) {
             throw std::invalid_argument("biomxt::flush_buffer: Rows buffer has fewer rows than actual_block_height.");
         }
+        if (rows_buffer[0].size() > std::numeric_limits<uint32_t>::max()) {
+            throw std::invalid_argument("biomxt::flush_buffer: Row has too many columns.");
+        }
         const uint32_t row_buffer_size = static_cast<uint32_t>(rows_buffer[0].size());
         if (row_buffer_size == 0) {
             throw std::invalid_argument("biomxt::flush_buffer: Rows buffer has no columns.");
+        }
+        if (static_cast<uint64_t>(block_width) * static_cast<uint64_t>(actual_block_height) * sizeof(T) >
+            std::numeric_limits<uint32_t>::max()) {
+            throw std::invalid_argument("biomxt::flush_buffer: Block size exceeds format limit.");
         }
         for (uint32_t i = 0; i < actual_block_height; ++i) {
             if (rows_buffer[i].size() != rows_buffer[0].size()) {
@@ -56,14 +63,18 @@ namespace biomxt {
             // When goes into a new block, update actual block width.
             if (steps == 0) {
                 actual_block_width = std::min(block_width, static_cast<uint32_t>(row_buffer_size - pos));
-                if (block.size() != actual_block_width * actual_block_height) {
-                    block.resize(actual_block_width * actual_block_height);
+                const uint64_t block_cells = static_cast<uint64_t>(actual_block_width) * actual_block_height;
+                if (block_cells > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) / sizeof(T)) {
+                    throw std::invalid_argument("biomxt::flush_buffer: Block size exceeds format limit.");
+                }
+                if (block.size() != static_cast<size_t>(block_cells)) {
+                    block.resize(static_cast<size_t>(block_cells));
                 }
             }
 
             // Fill the block with current column.
             for (uint32_t i = 0; i < actual_block_height; i++) {
-                block[actual_block_width * i + steps] = rows_buffer[i][pos];
+                block[static_cast<size_t>(actual_block_width) * i + steps] = rows_buffer[i][pos];
             }
             steps++;
 
@@ -109,6 +120,10 @@ namespace biomxt {
         // Validate arguments before creating any output file
         if (block_height == 0 || block_width == 0) {
             throw std::invalid_argument("biomxt::csv_to_bmxt: Block width or height must be greater than 0.");
+        }
+        if (static_cast<uint64_t>(block_width) * static_cast<uint64_t>(block_height) * sizeof(T) >
+            std::numeric_limits<uint32_t>::max()) {
+            throw std::invalid_argument("biomxt::csv_to_bmxt: Block size (width * height * sizeof(T)) exceeds format limit.");
         }
         if (!is_supported_algo(algo)) {
             throw std::invalid_argument(

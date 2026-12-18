@@ -25,9 +25,8 @@ namespace biomxt {
             std::mt19937_64 gen(rd());
             std::uniform_int_distribution<uint64_t> dis;
 
-            uint64_t* ptr = reinterpret_cast<uint64_t*>(uuid.data);
-            ptr[0] = dis(gen);
-            ptr[1] = dis(gen);
+            uint64_t words[2] = {dis(gen), dis(gen)};
+            std::memcpy(uuid.data, words, sizeof(words));
 
             uuid.data[6] = (uuid.data[6] & 0x0f) | 0x40;
             uuid.data[8] = (uuid.data[8] & 0x3f) | 0x80;

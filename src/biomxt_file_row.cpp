@@ -86,7 +86,12 @@ bool biomxt::BiomxtFile::read_row_data(uint32_t row_index, std::vector<char>& bu
     
     // Prepare result container
     uint32_t cell_size = biomxt::size_of_dtype(_header.dtype);
-    buffer.resize(_header.ncol * cell_size);
+    try {
+        buffer.resize(static_cast<size_t>(_header.ncol) * cell_size);
+    } catch (const std::exception& e) {
+        _last_error = "Failed to allocate row buffer: " + std::string(e.what());
+        return false;
+    }
 
     // Calculate block pos
     uint32_t block_pos_y = row_index / _header.block_height; // Block's row index
@@ -95,7 +100,13 @@ bool biomxt::BiomxtFile::read_row_data(uint32_t row_index, std::vector<char>& bu
     // How many block in horizontal direction
     uint32_t block_max_x = (_header.ncol + _header.block_width - 1) / _header.block_width;
 
-    std::vector<char> block_buffer(_header.block_width * _header.block_height * cell_size);
+    std::vector<char> block_buffer;
+    try {
+        block_buffer.resize(_max_uncompressed_block_size);
+    } catch (const std::exception& e) {
+        _last_error = "Failed to allocate block buffer: " + std::string(e.what());
+        return false;
+    }
 
     // Traverse all blocks in horizontal direction
     for (uint32_t block_pos_x = 0; block_pos_x < block_max_x; ++block_pos_x) {
@@ -111,14 +122,14 @@ bool biomxt::BiomxtFile::read_row_data(uint32_t row_index, std::vector<char>& bu
         uint32_t actual_block_width = std::min(_header.block_width, _header.ncol - block_pos_x * _header.block_width);
 
         // Fetch target inner block row
-        const char* row_start = block_buffer.data() + (row_in_block * actual_block_width * cell_size);
-        try {
-            std::copy(row_start, row_start + actual_block_width * cell_size, buffer.begin() + (block_pos_x * _header.block_width * cell_size));
-        }
-        catch (const std::exception& e) {
-            _last_error = "Failed to copy row data: " + std::string(e.what());
+        const size_t row_offset = static_cast<size_t>(row_in_block) * actual_block_width * cell_size;
+        const size_t dest_offset = static_cast<size_t>(block_pos_x) * _header.block_width * cell_size;
+        if (row_offset > block_buffer.size() || static_cast<size_t>(actual_block_width) * cell_size > block_buffer.size() - row_offset) {
+            _last_error = "Corrupted block data: row offset exceeds block buffer.";
             return false;
         }
+        const char* row_start = block_buffer.data() + row_offset;
+        std::copy(row_start, row_start + static_cast<size_t>(actual_block_width) * cell_size, buffer.begin() + dest_offset);
     }
     return true;
 }

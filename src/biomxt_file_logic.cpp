@@ -225,6 +225,12 @@ biomxt::BiomxtFile::BiomxtFile(const std::string& path, BlockCache* block_cache)
 
     const auto load_name = [&](uint64_t table_index, std::string& out) -> bool {
         const auto& entry = name_table[static_cast<size_t>(table_index)];
+        if (entry.size == 0) {
+            // Avoid assigning from names_pool.data() when the pool is empty
+            // (data() may be null, and even a zero-length assign from null is UB).
+            out.clear();
+            return true;
+        }
         if (names_contiguous) {
             const uint64_t rel = entry.offset - names_base;
             out.assign(names_pool.data() + rel, entry.size);

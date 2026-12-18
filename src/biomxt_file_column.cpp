@@ -86,10 +86,21 @@ bool biomxt::BiomxtFile::read_column_data(const uint32_t column_index, std::vect
     
     // Prepare result container
     const uint32_t cell_size = biomxt::size_of_dtype(_header.dtype);
-    buffer.resize(_header.nrow * cell_size);
+    try {
+        buffer.resize(static_cast<size_t>(_header.nrow) * cell_size);
+    } catch (const std::exception& e) {
+        _last_error = "Failed to allocate column buffer: " + std::string(e.what());
+        return false;
+    }
     
     // Prepare block buffer
-    std::vector<char> block_buffer(_header.block_width * _header.block_height * cell_size);
+    std::vector<char> block_buffer;
+    try {
+        block_buffer.resize(_max_uncompressed_block_size);
+    } catch (const std::exception& e) {
+        _last_error = "Failed to allocate block buffer: " + std::string(e.what());
+        return false;
+    }
 
     // Calculate block pos
     uint32_t block_pos_x = column_index / _header.block_width; // Block's column index
@@ -105,7 +116,7 @@ bool biomxt::BiomxtFile::read_column_data(const uint32_t column_index, std::vect
         
         // Read block
         if (!this->read_block(block_idx, block_buffer, compressed_buffer)) {
-            _last_error = "Failed to read block " + std::to_string(block_idx);
+            _last_error = "Failed to read block " + std::to_string(block_idx) + ": " + _last_error;
             return false;
         }
 
@@ -116,21 +127,21 @@ bool biomxt::BiomxtFile::read_column_data(const uint32_t column_index, std::vect
         uint32_t actual_block_height = std::min(_header.block_height, _header.nrow - block_pos_y * _header.block_height);
 
         // Fetch target inner block col
-        char* block_ptr = block_buffer.data() + col_in_block * cell_size; // Target column's first row in block
-        uint64_t cell_offset = (uint64_t)block_pos_y * _header.block_height * cell_size; // Calculate cell offset in result cells
-
-        try {
-            for (uint32_t i = 0; i < actual_block_height; ++i) {
-                std::memcpy(
-                    buffer.data() + cell_offset + i * cell_size, 
-                    block_ptr, 
-                    cell_size);
-                block_ptr += actual_block_width * cell_size; // Jump to next row inner block
-            }
-        }
-        catch (const std::exception& e) {
-            _last_error = "Failed to fetch sub column from block: " + std::string(e.what());
+        const size_t column_offset = static_cast<size_t>(col_in_block) * cell_size;
+        if (column_offset > block_buffer.size() ||
+            static_cast<size_t>(actual_block_height - 1) * actual_block_width * cell_size + column_offset + cell_size > block_buffer.size()) {
+            _last_error = "Corrupted block data: column offset exceeds block buffer.";
             return false;
+        }
+        char* block_ptr = block_buffer.data() + column_offset; // Target column's first row in block
+        const uint64_t cell_offset = static_cast<uint64_t>(block_pos_y) * _header.block_height * cell_size; // Calculate cell offset in result cells
+
+        for (uint32_t i = 0; i < actual_block_height; ++i) {
+            std::memcpy(
+                buffer.data() + cell_offset + i * cell_size, 
+                block_ptr, 
+                cell_size);
+            block_ptr += static_cast<size_t>(actual_block_width) * cell_size; // Jump to next row inner block
         }
     }
 
