@@ -1,4 +1,5 @@
 #include "biomxt/biomxt_converter.hpp"
+#include "biomxt/utils/compress_block.hpp"
 
 
 namespace biomxt {
@@ -43,23 +44,20 @@ namespace biomxt {
                 entry.offset = out.tellp();
                 entry.raw_size = block.size()*sizeof(T);
 
+                // Check algorithm support before touching the output stream
+                if (algo != biomxt::CompressAlgorithm::ZSTD &&
+                    algo != biomxt::CompressAlgorithm::GZIP &&
+                    algo != biomxt::CompressAlgorithm::LZ4) {
+                    throw std::invalid_argument("biomxt::flush_buffer: Unsupported compression algorithm.");
+                }
+
                 // Compress
                 size_t dst_size = 0;
-                switch (algo) {
-                    case biomxt::CompressAlgorithm::ZSTD:
-                        dst_size = ZSTD_compressBound(entry.raw_size);
-                        if (dst_size > compress_buffer.size()) {
-                            compress_buffer.resize(dst_size);
-                        }
-                        dst_size = ZSTD_compress(compress_buffer.data(), dst_size, block.data(), entry.raw_size, 3);
-                        if (ZSTD_isError(dst_size)) {
-                            throw std::runtime_error("biomxt::flush_buffer: ZSTD_compress failed.");
-                        }
-                        entry.size = dst_size;
-                        break;
-                    default:
-                        throw std::invalid_argument("biomxt::flush_buffer: Unsupported compression algorithm.");
+                std::string compress_error;
+                if (!biomxt::compress_block(algo, block.data(), entry.raw_size, compress_buffer, dst_size, &compress_error)) {
+                    throw std::runtime_error("biomxt::flush_buffer: " + compress_error);
                 }
+                entry.size = static_cast<uint32_t>(dst_size);
 
                 // Write to file
                 out.write(compress_buffer.data(), entry.size);

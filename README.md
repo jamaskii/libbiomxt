@@ -21,6 +21,14 @@ cmake --build build
 
 ## Usage 使用
 
+支持的压缩算法（通过 `csv_to_bmxt` 的 `algo` 参数选择）：
+
+- `zstd`（默认）：Zstandard，压缩率与速度均衡
+- `gzip`：zlib 实现，标准 gzip 流，块之间相互独立
+- `lz4`：LZ4 原始块格式，解压速度优先
+
+第三方依赖（zstd v1.5.5、zlib v1.3.1、lz4 v1.10.0）均由 CMake FetchContent 自动获取。
+
 将本仓库作为子目录或通过 FetchContent 引入：
 
 ```cmake
@@ -39,6 +47,7 @@ target_link_libraries(your_target PRIVATE libbiomxt)
 
 - `biomxt/biomxt_file.hpp`：读写 `.bmxt` 文件（按行列读取、随机访问等）
 - `biomxt/biomxt_converter.hpp`：CSV/TSV 与 `.bmxt` 互转
+- `biomxt/utils/compress_block.hpp`：块压缩/解压（zstd / gzip / lz4）底层封装
 - `biomxt/utils/csv_parser.hpp`：CSV 行解析工具
 - `biomxt/utils/true_string.hpp`：字符串宽度/编码处理工具
 - `biomxt/struct/`：文件头、索引项、数据类型等结构定义
@@ -50,4 +59,5 @@ target_link_libraries(your_target PRIVATE libbiomxt)
 
 - `test_csv.cpp`：CSV 解析测试
 - `test_conv.cpp`：CSV -> `.bmxt` 转换测试
+- `test_compress.cpp`：压缩块往返与错误处理测试
 - `test_cache.cpp`：块缓存性能测试

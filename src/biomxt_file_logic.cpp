@@ -1,5 +1,5 @@
 #include "biomxt/biomxt_file.hpp"
-#include "zstd.h"
+#include "biomxt/utils/compress_block.hpp"
 
 
 // Constructor
@@ -229,23 +229,16 @@ bool biomxt::BiomxtFile::read_block(uint32_t index, std::vector<char>& buffer, s
     }
 
     // Decompress
-    size_t decompressed_size = 0;
-    switch (_header.algo) {
-        case biomxt::CompressAlgorithm::ZSTD:
-            decompressed_size = ZSTD_decompress(
-                buffer.data(),                  // target addr
-                block_index.raw_size,           // target size
-                target_comp_buf->data(),     // source addr
-                block_index.size                // source size
-            );
-            if (ZSTD_isError(decompressed_size)) {
-                _last_error = "ZSTD_decompress error [" + std::string(ZSTD_getErrorName(decompressed_size)) + "]";
-                return false;
-            }
-            break;
-        default:
-            _last_error = "Unsupported compression algorithm [" + std::to_string(_header.algo) + "]";
-            return false;
+    std::string decompress_error;
+    if (!biomxt::decompress_block(
+            _header.algo,
+            target_comp_buf->data(),
+            block_index.size,
+            buffer.data(),
+            block_index.raw_size,
+            &decompress_error)) {
+        _last_error = "Failed to decompress block [" + std::to_string(index) + "]: " + decompress_error;
+        return false;
     }
 
     // Cache block data

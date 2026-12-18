@@ -35,7 +35,31 @@ FetchContent_Declare(
   GIT_TAG v1.5.5
   SOURCE_SUBDIR build/cmake
 )
-FetchContent_MakeAvailable(zstd)
+
+# Declare and download zlib for GZIP compression.
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "Build zlib examples" FORCE)
+FetchContent_Declare(
+  zlib
+  GIT_REPOSITORY https://github.com/madler/zlib.git
+  GIT_TAG v1.3.1
+  GIT_SHALLOW TRUE
+)
+
+# Declare and download LZ4 (static library only, no CLI/tests).
+# BUILD_SHARED_LIBS is set in this directory scope only so it does not leak
+# to the parent project when libbiomxt is consumed via add_subdirectory.
+set(BUILD_SHARED_LIBS OFF)
+set(BUILD_STATIC_LIBS ON CACHE BOOL "Build static libraries" FORCE)
+set(LZ4_BUILD_CLI OFF CACHE BOOL "Build lz4 CLI" FORCE)
+FetchContent_Declare(
+  lz4
+  GIT_REPOSITORY https://github.com/lz4/lz4.git
+  GIT_TAG v1.10.0
+  GIT_SHALLOW TRUE
+  SOURCE_SUBDIR build/cmake
+)
+
+FetchContent_MakeAvailable(zstd zlib lz4)
 
 # ---------------------------------------------------------------------------
 # Build Output Configuration
@@ -65,8 +89,10 @@ target_include_directories(libbiomxt PUBLIC
     $<BUILD_INTERFACE:${zstd_SOURCE_DIR}/lib>                # Headers for zstd dependency
 )
 
-# Link the internal zstd static library to libbiomxt.
+# Link compression libraries to libbiomxt.
 # Using 'PUBLIC' indicates a transitive dependency: because libbiomxt's
 # public headers depend on zstd types, any project linking to libbiomxt
-# must also be automatically linked against libzstd_static.
+# must also be automatically linked against libzstd_static. zlib and lz4 are
+# internal implementation details of the compression backends.
 target_link_libraries(libbiomxt PUBLIC libzstd_static)
+target_link_libraries(libbiomxt PRIVATE zlibstatic lz4_static)
